@@ -1,3 +1,4 @@
+import { vertexTarget } from '../lib/vertex.js';
 import { Readable } from 'node:stream';
 import { handleImageGeneration, extractApiKey, MAX_BODY_BYTES, DEFAULT_TIMEOUT_MS } from './images.js';
 import { getOpenApiSpec, renderScalarHtml } from './docs.js';
@@ -95,6 +96,9 @@ export default async function handler(req, res) {
   const parsedUrl = new URL(req.url || '/', 'http://localhost');
   const pathname = parsedUrl.pathname.replace(/\/+$/, '') || '/';
 
+  const vertex = pathname.startsWith('/vertex/') ? await vertexTarget(req, pathname) : null;
+  if (vertex?.status) return res.status(vertex.status).json({ error: { message: 'Vertex relay unavailable' } });
+
   // Live Monitor & Stats Route
   if (pathname === '/stats') {
     if (!verifyStatsAuth(req)) {
@@ -182,13 +186,13 @@ export default async function handler(req, res) {
   }
 
   try {
-    const targetUrl = `https://generativelanguage.googleapis.com${req.url}`;
+    const targetUrl = vertex?.url || `https://generativelanguage.googleapis.com${req.url}`;
 
     // Filter hop-by-hop headers
     const forwardHeaders = {};
     for (const [key, value] of Object.entries(req.headers)) {
       const lower = key.toLowerCase();
-      if (['host', 'connection', 'content-length', 'transfer-encoding'].includes(lower)) {
+      if (['x-dayan-vertex-secret', 'host', 'connection', 'content-length', 'transfer-encoding'].includes(lower)) {
         continue;
       }
       forwardHeaders[key] = value;
@@ -196,8 +200,8 @@ export default async function handler(req, res) {
 
     const fetchOptions = {
       method: req.method,
-      headers: forwardHeaders,
-      redirect: 'follow',
+      headers: vertex?.headers || forwardHeaders,
+      redirect: vertex ? 'error' : 'follow',
       signal: AbortSignal.timeout(DEFAULT_TIMEOUT_MS),
     };
 
