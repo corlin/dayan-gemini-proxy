@@ -19,7 +19,10 @@ export default async function handler(req, res) {
   let capturedModel = 'none';
   let capturedError = null;
   const clientIp = req.headers['x-forwarded-for'] || req.socket?.remoteAddress || 'unknown';
-  const apiKey = extractApiKey(req);
+  const parsedUrl = new URL(req.url || '/', 'http://localhost');
+  const pathname = parsedUrl.pathname.replace(/\/+$/, '') || '/';
+  const isVertex = pathname.startsWith('/vertex/');
+  const apiKey = isVertex ? null : extractApiKey(req);
 
   // Hook response status & json to capture metadata for logging
   const origStatus = res.status?.bind(res);
@@ -93,10 +96,7 @@ export default async function handler(req, res) {
   const proto = req.headers['x-forwarded-proto'] || (host?.includes('localhost') ? 'http' : 'https');
   const baseUrl = host ? `${proto}://${host}` : 'https://llm.hidear.app';
 
-  const parsedUrl = new URL(req.url || '/', 'http://localhost');
-  const pathname = parsedUrl.pathname.replace(/\/+$/, '') || '/';
-
-  const vertex = pathname.startsWith('/vertex/') ? await vertexTarget(req, pathname) : null;
+  const vertex = isVertex ? vertexTarget(req, pathname) : null;
   if (vertex?.status) return res.status(vertex.status).json({ error: { message: 'Vertex relay unavailable' } });
 
   // Live Monitor & Stats Route
@@ -192,7 +192,7 @@ export default async function handler(req, res) {
     const forwardHeaders = {};
     for (const [key, value] of Object.entries(req.headers)) {
       const lower = key.toLowerCase();
-      if (['x-dayan-vertex-secret', 'host', 'connection', 'content-length', 'transfer-encoding'].includes(lower)) {
+      if (['host', 'connection', 'content-length', 'transfer-encoding'].includes(lower)) {
         continue;
       }
       forwardHeaders[key] = value;
@@ -206,7 +206,7 @@ export default async function handler(req, res) {
     };
 
     if (['POST', 'PUT', 'PATCH'].includes(req.method.toUpperCase())) {
-      fetchOptions.body = req;
+      fetchOptions.body = vertex?.body ?? req;
       fetchOptions.duplex = 'half';
     }
 
@@ -242,6 +242,7 @@ export default async function handler(req, res) {
       res.setHeader(key, value);
     }
 
+    if (vertex) res.setHeader('Cache-Control', 'no-store');
     if (!upstreamResponse.body) {
       return res.end();
     }

@@ -7,18 +7,14 @@ Ultra-lightweight, zero-dependency transparent Google Gemini API reverse proxy h
 - **Live Performance & Logs Monitor**: [https://llm.hidear.app/stats](https://llm.hidear.app/stats)
 - **OpenAPI 3.1 Spec**: [https://llm.hidear.app/openapi.json](https://llm.hidear.app/openapi.json)
 
-## Private Vertex relay
+## Stateless Vertex relay
 
-Only the private Vertex route uses server credentials. Configure Vercel with
-`VERTEX_PROJECT_ID=gen-lang-client-0230689229`, `VERTEX_SERVICE_ACCOUNT_JSON`
-(a dedicated service account with prediction access), and a random
-`VERTEX_PROXY_SECRET` shared only with the DaYan Worker. Never place the Google
-credentials in Cloudflare. Missing configuration returns 503.
-
-POST to `/vertex/v1/models/{model}:generateContent` or
-`/vertex/v1/models/{model}:streamGenerateContent` with the secret in
-`x-dayan-vertex-secret`. The relay fixes the project and global endpoint,
-replaces caller headers and returns the upstream JSON or SSE stream.
+Only the Cloudflare Worker stores the service account key. No Vercel secret is
+required. POST a short-lived signed JWT as a Bearer header to `/vertex/token`
+for the Google JWT grant. The Worker caches the returned access token and sends
+it as a Bearer header to `/vertex/v1/projects/{project}/models/{model}:generateContent`
+or `...:streamGenerateContent`. The relay never logs credentials, stores tokens,
+or follows redirects. Google authorizes each request against the target project.
 
 ## Features
 - **Zero Configuration**: Transparent pass-through of all headers, query parameters, and request bodies. The standard Gemini route uses caller-provided API keys.
